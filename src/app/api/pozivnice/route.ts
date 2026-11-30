@@ -5,16 +5,13 @@ import { mailConfigured, sendInvite, INVITE_SUBJECT } from '@/lib/mail';
 import { tejlaConfig } from '@/lib/config';
 
 /*
- * Slanje pozivnica u aplikaciju (drugi mail nakon prijave na listu).
- *
- * Poziva ga pg_cron na Supabaseu svaki puni sat (x-cron-secret header).
- * Pravila (Matejina odluka, 4.11.2026.):
- *   - prijave koje su postojale prije INVITE_SEND_START dobivaju pozivnicu
- *     u prvom krugu nakon tog trenutka (prvi krug: 4.11.2026. u 21:00)
- *   - svaka kasnija prijava dobiva pozivnicu 24 sata nakon prijave
- * Za svakog primatelja kreira se jednokratni beta_invites token (ista
- * tablica koju koristi beta admin u aplikaciji), pa link vodi ravno na
- * registraciju: app.tejla.app/beta-invite/<token>.
+ * Sigurnosna mreža za pozivnice u aplikaciju. Od 30.11.2026. pozivnica ide
+ * ODMAH uz prijavu (/prijava, Matejina odluka); ovaj satni pg_cron krug
+ * (x-cron-secret header) šalje pozivnicu samo onima kod kojih je trenutno
+ * slanje palo ili mail nije bio konfiguriran. Za svakog primatelja kreira se
+ * jednokratni beta_invites token (ista tablica koju koristi beta admin u
+ * aplikaciji), pa link vodi ravno na registraciju:
+ * app.tejla.app/beta-invite/<token>.
  *
  * Bez CRON_SECRET env varijable ruta ne postoji (404, fail closed).
  * Body opcije: {"dryRun": true} vraća popis bez slanja;
@@ -27,7 +24,8 @@ export const maxDuration = 60;
 
 /* Gornja granica po pozivu: cron je satni pa se eventualni rep povlači u sljedećem krugu. */
 const BATCH_LIMIT = 50;
-const DAY_MS = 24 * 60 * 60 * 1000;
+/* Mali odmak: prijava čije trenutno slanje još traje ne smije dobiti duplikat. */
+const SWEEP_DELAY_MS = 10 * 60 * 1000;
 
 function secretMatches(request: NextRequest, secret: string): boolean {
   const given = request.headers.get('x-cron-secret') ?? '';
@@ -81,8 +79,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ message: 'Baza nije konfigurirana.' }, { status: 503 });
   }
 
-  /* Tko je na redu: stariji od 24 h, a prijave nastale prije starta sve odjednom. */
-  const cutoff = new Date(Math.max(startMs, now - DAY_MS)).toISOString();
+  /* Tko je na redu: svi bez pozivnice, uz kratki odmak za prijave u obradi. */
+  const cutoff = new Date(Math.max(startMs, now - SWEEP_DELAY_MS)).toISOString();
   const { data: eligible, error } = await db
     .from('waitlist_signups')
     .select('id, email, token, created_at')

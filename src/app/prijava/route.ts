@@ -3,8 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { resolveMx } from 'node:dns/promises';
 import { supabaseAdmin } from '@/lib/supabase';
 import { throttled } from '@/lib/throttle';
-import { mailConfigured, sendConfirmation, sendNotification, type SignupRecord } from '@/lib/mail';
+import { mailConfigured, sendInvite, sendNotification, type SignupRecord } from '@/lib/mail';
 import { CONSENT_VERSION, CONSENT_METHOD } from '@/lib/consent';
+import { tejlaConfig } from '@/lib/config';
 
 /* Port WaitlistController@store. */
 
@@ -35,7 +36,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ message: 'Nešto nije prošlo. Pokušaj ponovno.' }, { status: 400 });
   }
 
-  /* Honeypot — botovi popune skriveno polje, ljudi ne. */
+  /* Honeypot: botovi popune skriveno polje, ljudi ne. */
   if (payload.website) {
     return NextResponse.json({ message: 'Hvala ti. Javit ćemo se.' }, { status: 202 });
   }
@@ -113,26 +114,69 @@ export async function POST(request: NextRequest) {
   }
 
   if (!mailConfigured()) {
-    /* Prijava je spremljena, mail preskačemo dok SMTP nije konfiguriran. */
+    /* Prijava je spremljena; pozivnicu će poslati satni /api/pozivnice krug. */
     return NextResponse.json({ message: 'Gotovo. Na listi si.', status: 'created' }, { status: 201 });
   }
 
-  try {
-    await sendConfirmation(signup);
+  /*
+   * Pozivnica ide odmah uz prijavu (Matejina odluka, 30.11.2026.): jedan mail
+   * umjesto potvrde + pozivnice nakon 24 h. Jednokratni beta token vodi ravno
+   * na registraciju. Ako bilo što zapne, prijava ostaje spremljena bez
+   * invited_at pa satni /api/pozivnice krug šalje novu pozivnicu.
+   */
+  const inviteToken = randomBytes(32).toString('hex');
+  const { error: inviteError } = await db
+    .from('beta_invites')
+    .insert({ token: inviteToken, label: `waitlist: ${email}` });
 
+  let invited = false;
+  if (inviteError) {
+    console.error('[prijava] INVITE_INSERT_FAILED', email, inviteError.message);
+  } else {
+    try {
+      await sendInvite({
+        email,
+        inviteUrl: `${tejlaConfig.appUrl}/beta-invite/${inviteToken}`,
+        unsubscribeToken: signup.token,
+      });
+      invited = true;
+    } catch (mailError) {
+      console.error('[prijava] INVITE_SEND_FAILED', email, mailError);
+      /* Token bez poslanog maila ne smije ostati aktivan; cron krug šalje novi. */
+      await db.from('beta_invites').update({ status: 'revoked' }).eq('token', inviteToken);
+    }
+  }
+
+  if (invited) {
+    const { error: markError } = await db
+      .from('waitlist_signups')
+      .update({ invited_at: new Date().toISOString() })
+      .eq('email', email)
+      .is('invited_at', null);
+    if (markError) {
+      /* Mail je otišao, a oznaka nije prošla: glasno u log da se ručno sredi,
+         inače cron krug šalje duplikat. */
+      console.error('[prijava] MARK_FAILED', email, markError.message);
+    }
+  }
+
+  /* Interna obavijest admina je best-effort, ne dira korisnički odgovor. */
+  try {
     const { count } = await db.from('waitlist_signups').select('*', { count: 'exact', head: true });
     await sendNotification(signup, count ?? 0);
   } catch (e) {
-    /* Prijava je spremljena — mail je sekundaran. Ne rušimo korisničko iskustvo. */
-    console.error('Tejla: slanje maila nije uspjelo', { email, error: (e as Error).message });
+    console.error('Tejla: obavijest o prijavi nije poslana', { email, error: (e as Error).message });
+  }
+
+  if (!invited) {
     return NextResponse.json(
-      { message: 'Zapisali smo te. Potvrdni mail kasni, ali si na listi.', status: 'saved_mail_failed' },
+      { message: 'Zapisali smo te. Pozivnica stiže uskoro.', status: 'saved_mail_failed' },
       { status: 202 }
     );
   }
 
   return NextResponse.json(
-    { message: 'Gotovo. Provjeri inbox — poslali smo ti potvrdu.', status: 'created' },
+    { message: 'Gotovo. Pozivnica je na putu u tvoj inbox.', status: 'created' },
     { status: 201 }
   );
 }
