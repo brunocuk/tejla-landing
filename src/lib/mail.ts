@@ -39,6 +39,7 @@ interface Mail {
   html: string;
   text?: string;
   headers?: Record<string, string>;
+  replyTo?: string;
 }
 
 async function deliver(mail: Mail): Promise<void> {
@@ -58,6 +59,7 @@ async function deliver(mail: Mail): Promise<void> {
         html: mail.html,
         text: mail.text,
         headers: mail.headers,
+        reply_to: mail.replyTo,
       }),
     });
     if (!res.ok) {
@@ -73,6 +75,7 @@ async function deliver(mail: Mail): Promise<void> {
     html: mail.html,
     text: mail.text,
     headers: mail.headers,
+    replyTo: mail.replyTo,
   });
 }
 
@@ -109,8 +112,19 @@ function ctaEmailHtml(input: {
   ctaUrl: string;
   afterHtml: string;
   unsubscribeUrl: string;
+  /** Zamjena za potpis "Tim Tejla" (npr. "Mateja iz Tejle" u lansirnim mailovima). */
+  signatureName?: string;
+  /** Zamjena za waitlist unsubscribe footer (mail postojećim korisnicima nije s liste). */
+  footerHtml?: string;
 }): string {
   const year = new Date().getFullYear();
+  const signatureName = input.signatureName ?? 'Tim Tejla';
+  const footerHtml =
+    input.footerHtml ??
+    `Ovaj mail stiže ti jer je s tvoje e-mail adrese poslana prijava za rani pristup na
+                            <a href="${tejlaConfig.url}" style="color:#8D6B78; text-decoration:none;">tejla.app</a>.
+                            Ako se nisi prijavio/la ili više ne želiš primati obavijesti o ranom pristupu,
+                            <a href="${input.unsubscribeUrl}" style="color:#8D6B78;">ukloni se s liste</a>.`;
   return `<!DOCTYPE html>
 <html lang="hr">
 <head>
@@ -151,7 +165,7 @@ function ctaEmailHtml(input: {
                             Tejla pamti. Ti živiš.
                         </p>
                         <p style="margin:0 0 4px 0; font-family:Helvetica,Arial,sans-serif; font-size:16px; line-height:1.65; color:#3A3A40;">
-                            Tim Tejla
+                            ${signatureName}
                         </p>
                         <p style="margin:0; font-family:Helvetica,Arial,sans-serif; font-size:14px; line-height:1.65;">
                             <a href="${tejlaConfig.url}" style="color:#8D6B78; text-decoration:none;">www.tejla.app</a>
@@ -166,10 +180,7 @@ function ctaEmailHtml(input: {
                 <tr>
                     <td style="padding:24px 40px 40px 40px;">
                         <p style="margin:0; font-family:Helvetica,Arial,sans-serif; font-size:13px; line-height:1.6; color:#8A8A90;">
-                            Ovaj mail stiže ti jer je s tvoje e-mail adrese poslana prijava za rani pristup na
-                            <a href="${tejlaConfig.url}" style="color:#8D6B78; text-decoration:none;">tejla.app</a>.
-                            Ako se nisi prijavio/la ili više ne želiš primati obavijesti o ranom pristupu,
-                            <a href="${input.unsubscribeUrl}" style="color:#8D6B78;">ukloni se s liste</a>.
+                            ${footerHtml}
                         </p>
                     </td>
                 </tr>
@@ -455,6 +466,117 @@ export async function sendPriRuci(input: {
     html: priRuciHtml(unsubscribeUrl),
     text: priRuciText(unsubscribeUrl),
     headers: { 'List-Unsubscribe': `<${unsubscribeUrl}>` },
+  });
+}
+
+/* ---------------------------------------------------------------------------
+ * Lansirni mailovi (javno lansiranje 19.12.2026. u 9:00, /api/lansiranje):
+ * br. 1 postojećim korisnicima (ujedno obavijest o početku 14-dnevne probe),
+ * br. 2 osobama s liste ranog pristupa koje se još nisu registrirale.
+ * Tekst: Matejina kopija, doslovno (konačni predlošci, 14.12.2026.).
+ * Potpis je "Mateja iz Tejle", reply-to tejla@tejla.app (kopija poziva na
+ * odgovor na mail).
+ * ------------------------------------------------------------------------- */
+
+const LAUNCH_REPLY_TO = 'tejla@tejla.app';
+const LAUNCH_SIGNATURE_HTML = 'Lijep pozdrav,<br>Mateja iz Tejle';
+const LAUNCH_SIGNATURE_TEXT = ['Lijep pozdrav,', 'Mateja iz Tejle'];
+
+export const LAUNCH_EXISTING_SUBJECT = 'Tvojih 14 besplatnih dana u Tejli počinje danas';
+
+const LAUNCH_EXISTING_BEFORE = [
+  'Bok!',
+  'Hvala ti što si uz Tejlu od ranog pristupa. Od danas ti počinje 14 besplatnih dana. Prijavi se kao i dosad. Sve što se već nalazi u tvom prostoru čeka te u aplikaciji.',
+  'Za probu ti ne treba kartica. Ako želiš nastaviti koristiti Tejlu nakon probe, od 2. siječnja možeš odabrati pretplatu. Uz pretplatu ćeš moći i skupljati kredit za iduću naplatu kroz preporuke.',
+];
+
+const LAUNCH_EXISTING_AFTER = [
+  'Ako igdje zapneš ili ti nešto nedostaje, odgovori na ovaj mail. Zanimaju me i sitnice koje ti olakšavaju dan i one koje bi mogle bolje funkcionirati.',
+];
+
+/* Postojeći korisnici nisu (nužno) s waitliste: footer bez odjave s liste,
+   ovo je servisna obavijest o početku probe vezana uz korisnički račun. */
+const LAUNCH_EXISTING_FOOTER_HTML = `Ovaj mail stiže ti jer imaš korisnički račun u aplikaciji
+                            <a href="${tejlaConfig.url}" style="color:#8D6B78; text-decoration:none;">Tejla</a>
+                            i odnosi se na početak probnog razdoblja tvog prostora.`;
+
+const LAUNCH_EXISTING_FOOTER_TEXT =
+  'Ovaj mail stiže ti jer imaš korisnički račun u aplikaciji Tejla i odnosi se na početak probnog razdoblja tvog prostora.';
+
+/** Mail br. 1: postojećim korisnicima na dan lansiranja. */
+export async function sendLaunchExisting(input: { email: string }): Promise<void> {
+  await deliver({
+    to: input.email,
+    subject: LAUNCH_EXISTING_SUBJECT,
+    replyTo: LAUNCH_REPLY_TO,
+    html: ctaEmailHtml({
+      beforeHtml: LAUNCH_EXISTING_BEFORE.map(paragraph).join('\n                        '),
+      ctaLabel: 'Otvori Tejlu',
+      ctaUrl: tejlaConfig.appUrl,
+      afterHtml: LAUNCH_EXISTING_AFTER.map(paragraph).join('\n                        '),
+      unsubscribeUrl: '',
+      signatureName: LAUNCH_SIGNATURE_HTML,
+      footerHtml: LAUNCH_EXISTING_FOOTER_HTML,
+    }),
+    text: [
+      ...LAUNCH_EXISTING_BEFORE,
+      `Otvori Tejlu: ${tejlaConfig.appUrl}`,
+      ...LAUNCH_EXISTING_AFTER,
+      '',
+      'Tejla pamti. Ti živiš.',
+      '',
+      ...LAUNCH_SIGNATURE_TEXT,
+      tejlaConfig.url,
+      '',
+      LAUNCH_EXISTING_FOOTER_TEXT,
+    ].join('\n\n'),
+  });
+}
+
+export const LAUNCH_WAITLIST_SUBJECT = 'Tvojih 14 besplatnih dana u Tejli još te čeka';
+
+const LAUNCH_WAITLIST_BEFORE = [
+  'Bok!',
+  'Hvala ti na prijavi za rani pristup Tejli. Ako ti je promaknula prethodna poruka, možeš krenuti već danas.',
+  'Otvori Tejlu, upiši svoju e-mail adresu i slijedi upute na ekranu. Kad pokreneš probu, imaš 14 dana besplatno, bez kartice.',
+];
+
+const LAUNCH_WAITLIST_AFTER = [
+  'Ako zapneš već kod prijave, samo odgovori na ovaj mail. Rado ću pomoći.',
+];
+
+/** Mail br. 2: osobama s liste koje još nisu pokrenule Tejlu. */
+export async function sendLaunchWaitlist(input: {
+  email: string;
+  unsubscribeToken: string;
+}): Promise<void> {
+  const unsubscribeUrl = `${tejlaConfig.url}/odjava/${input.unsubscribeToken}`;
+  await deliver({
+    to: input.email,
+    subject: LAUNCH_WAITLIST_SUBJECT,
+    replyTo: LAUNCH_REPLY_TO,
+    headers: { 'List-Unsubscribe': `<${unsubscribeUrl}>` },
+    html: ctaEmailHtml({
+      beforeHtml: LAUNCH_WAITLIST_BEFORE.map(paragraph).join('\n                        '),
+      ctaLabel: 'Isprobaj Tejlu',
+      ctaUrl: tejlaConfig.appUrl,
+      afterHtml: LAUNCH_WAITLIST_AFTER.map(paragraph).join('\n                        '),
+      unsubscribeUrl,
+      signatureName: LAUNCH_SIGNATURE_HTML,
+    }),
+    text: [
+      ...LAUNCH_WAITLIST_BEFORE,
+      `Isprobaj Tejlu: ${tejlaConfig.appUrl}`,
+      ...LAUNCH_WAITLIST_AFTER,
+      '',
+      'Tejla pamti. Ti živiš.',
+      '',
+      ...LAUNCH_SIGNATURE_TEXT,
+      tejlaConfig.url,
+      '',
+      'Ovaj mail stiže ti jer je s tvoje e-mail adrese poslana prijava za rani pristup na tejla.app.',
+      `Ako se nisi prijavio/la ili više ne želiš primati obavijesti o ranom pristupu, ukloni se s liste: ${unsubscribeUrl}`,
+    ].join('\n\n'),
   });
 }
 
