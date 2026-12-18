@@ -432,6 +432,26 @@ main.doc{
 footer.foot--doc{padding:32px var(--pad) 48px}
 footer.foot--doc .foot__links{margin:0 0 16px}
 
+/* Matejini konačni pravni tekstovi (.clanak unutar .doc): elementi kojih
+   u starim .doc stranicama nije bilo, stilovi preneseni iz njenih HTML-ova
+   i prevedeni na brand varijable. */
+.doc .clanak .meta{font-size:14px; color:#9a9aa2; margin:0 0 clamp(30px,5vw,44px)}
+.doc .clanak .lead{font-size:1.09em}
+.doc h3{
+    font-size:18px; font-weight:600; line-height:1.4;
+    margin:26px 0 8px; color:var(--ink);
+}
+.doc .clanak details{
+    border-top:1px solid var(--sand); border-bottom:1px solid var(--sand);
+    margin:22px 0; padding:13px 0;
+}
+.doc .clanak summary{cursor:pointer; color:var(--plum); font-weight:600}
+.doc .clanak summary:focus-visible{outline:3px solid var(--plum); outline-offset:4px}
+.doc .clanak details ul{padding-left:16px; list-style:none}
+.doc .clanak details li{margin:6px 0}
+.doc .clanak .field{border-bottom:1px solid var(--sand); padding-bottom:24px}
+.doc .clanak h2[id]{scroll-margin-top:24px}
+
 /* =====================================================================
    Odjava (.bye) — port unsubscribed.blade.php
    ===================================================================== */

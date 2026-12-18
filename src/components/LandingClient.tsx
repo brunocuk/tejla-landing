@@ -332,7 +332,28 @@ export default function LandingClient({ ctaMode, appUrl }: Props) {
 
         <ul className="foot__links">
           <li>
-            <a href="/privatnost">Pravila privatnosti</a>
+            <a href="/privatnost">Privatnost</a>
+          </li>
+          <li>
+            <a href="/pohrana">Pohrana na uređaju</a>
+          </li>
+          <li>
+            <a href="/uvjeti">Uvjeti korištenja</a>
+          </li>
+          <li>
+            <a href="/pretplata">Uvjeti pretplate</a>
+          </li>
+          <li>
+            <a href="/za-djecu">Za djecu</a>
+          </li>
+          <li>
+            <a href="/pisani-prigovor">Pisani prigovor</a>
+          </li>
+          <li>
+            <a href="/raskid">Obrazac za raskid</a>
+          </li>
+          <li>
+            <a href="/cesta-pitanja">Česta pitanja</a>
           </li>
           <li>
             <a href="/kontakt">Kontakt</a>

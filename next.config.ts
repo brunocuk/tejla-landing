@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
       { source: '/privacy', destination: '/privatnost', permanent: true },
       { source: '/terms', destination: '/uvjeti', permanent: true },
       { source: '/contact', destination: '/kontakt', permanent: true },
+      { source: '/faq', destination: '/cesta-pitanja', permanent: true },
     ];
   },
 };
